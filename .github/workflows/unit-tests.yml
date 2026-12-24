@@ -1,0 +1,43 @@
+name: Unit tests
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # python matches the base image in each component's Dockerfile
+        include:
+          - name: operator
+            python: '3.12'
+            directory: .
+            requirements: -r source/eventOperator/requirements.txt pytest
+            tests: test/unit
+          - name: tmfc043
+            python: '3.12'
+            directory: demo-app/tmfc043/source
+            requirements: -r requirements.txt pytest
+            tests: tests
+          - name: trapreceivercomponent
+            python: '3.11'
+            directory: demo-app/trapreceivercomponent/python
+            requirements: -r requirements.txt -r requirements-dev.txt
+            tests: tests
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ${{ matrix.requirements }}
+      - run: python -m pytest ${{ matrix.tests }}

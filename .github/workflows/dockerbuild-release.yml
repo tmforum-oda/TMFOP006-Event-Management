@@ -1,0 +1,136 @@
+# Builds the operator and notification-adapter images and publishes them to Docker Hub.
+# The image names and versions come from charts/eventmanagement-operator/values.yaml.
+# Published versions are never overwritten, so increment the version when you change an image's source.
+name: Build release Docker images
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - source/eventOperator/**
+      - source/notificationAdapter/**
+      - charts/eventmanagement-operator/values.yaml
+      - .github/workflows/dockerbuild-release.yml
+      # changes to docs alone don't need a new release image
+      - '!**/*.md'
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+jobs:
+  build-release-image:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: eventmanagement-operator
+            values: .operator
+            context: source/eventOperator
+          - name: eventmanagement-notification-adapter
+            values: .adapter
+            context: source/notificationAdapter
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read image and version from values.yaml
+        id: values
+        env:
+          VALUES: ${{ matrix.values }}
+        run: |
+          file=charts/eventmanagement-operator/values.yaml
+          image=$(yq "$VALUES.image" "$file")
+          version=$(yq "[$VALUES.version, $VALUES.prereleaseSuffix] | filter(. != null and . != \"\") | join(\"-\")" "$file")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=$file::Version $version of $image does not match release format <n>.<n>.<n>"
+            exit 1
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this version is already published
+        id: check
+        env:
+          IMAGE: ${{ steps.values.outputs.image }}
+          VERSION: ${{ steps.values.outputs.version }}
+          CONTEXT: ${{ matrix.context }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$IMAGE/tags/$VERSION")
+          case "$status" in
+            404)
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              ;;
+            200)
+              if [[ "$GITHUB_EVENT_NAME" == push ]] && ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$CONTEXT" ':!*.md'; then
+                echo "::error::$CONTEXT changed, but $IMAGE:$VERSION already exists. Increment its version in values.yaml."
+                exit 1
+              fi
+              echo "::notice::$IMAGE:$VERSION already exists, nothing to publish"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Docker Hub answered $status when looking up $IMAGE:$VERSION"
+              exit 1
+              ;;
+          esac
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.publish == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        if: steps.check.outputs.publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Get Git commit timestamps
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
+          echo "GIT_COMMIT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "CICD_BUILD_TIME=$(date -Iseconds)" >> "$GITHUB_ENV"
+
+      - name: Build and push
+        if: steps.check.outputs.publish == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+            GIT_COMMIT_SHA=${{ env.GIT_COMMIT_SHA }}
+            CICD_BUILD_TIME=${{ env.CICD_BUILD_TIME }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.values.outputs.image }}:latest
+            ${{ steps.values.outputs.image }}:${{ steps.values.outputs.version }}
+
+      - name: Install Cosign
+        if: steps.check.outputs.publish == 'true'
+        uses: sigstore/cosign-installer@v3.7.0
+        with:
+          cosign-release: 'v2.4.1'
+
+      - name: Sign Docker image
+        if: steps.check.outputs.publish == 'true'
+        env:
+          COSIGN_KEY: ${{ secrets.COSIGN_KEY }}
+          IMAGE: ${{ steps.values.outputs.image }}:${{ steps.values.outputs.version }}
+        run: |
+          if [[ -z "$COSIGN_KEY" ]]; then
+            echo "::warning::The COSIGN_KEY secret is not set, so $IMAGE is not signed"
+            exit 0
+          fi
+          echo "$COSIGN_KEY" | base64 --decode > cosign.key
+          chmod 600 cosign.key
+          cosign sign --key cosign.key --tlog-upload=true --yes "$IMAGE"
