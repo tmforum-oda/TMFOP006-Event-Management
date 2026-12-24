@@ -22,24 +22,27 @@ CRDs this operator requires: `PublishedNotification` and `SubscribedNotification
    operator's own Kafka admin principal, if the broker requires
    authentication. Not created by this chart.
 
-## Build the images
+## Images
 
-Both images are built from this repository and pushed to a public registry.
-Build for the architecture of your cluster nodes (`linux/amd64` shown):
+[`dockerbuild-release.yml`](../../.github/workflows/dockerbuild-release.yml) builds both images for
+`linux/amd64` and `linux/arm64`, and publishes them to Docker Hub on pushes to `main` and on releases:
+
+- `tmforumodacanvas/eventmanagement-operator`, from `source/eventOperator`
+- `tmforumodacanvas/eventmanagement-notification-adapter`, from `source/notificationAdapter`
+  (used only by SubscribedNotifications in adapter transport mode)
+
+The versions come from `operator.version` and `adapter.version` in `values.yaml`. Published versions are
+never overwritten, so increment the version when you change an image's source.
+
+To try a local change, build and push the image to your own registry:
 
 ```sh
-# operator
-docker build --platform linux/amd64 -t <registry>/eventmanagement-operator:0.2.1 \
+docker build --platform linux/amd64 -t <registry>/eventmanagement-operator:<version> \
   --build-arg GIT_COMMIT_SHA=$(git rev-parse --short HEAD) ../../source/eventOperator
-# notification adapter (used only by SubscribedNotifications in adapter transport mode)
-docker build --platform linux/amd64 -t <registry>/eventmanagement-notification-adapter:0.2.0 \
-  ../../source/notificationAdapter
-docker push <registry>/eventmanagement-operator:0.2.1
-docker push <registry>/eventmanagement-notification-adapter:0.2.0
+docker push <registry>/eventmanagement-operator:<version>
 ```
 
-Then install with `--set operator.image=<registry>/eventmanagement-operator:0.2.1
---set adapter.image=<registry>/eventmanagement-notification-adapter:0.2.0`.
+Then install with `--set operator.image=<registry>/eventmanagement-operator --set operator.version=<version>`.
 
 ## Install
 
@@ -79,12 +82,14 @@ It does **not** create the Secret referenced by `kafka.existingSecretName`
 
 | Key | Default | Description |
 |---|---|---|
-| `operator.image` | `lekhamaru/eventmanagement-operator:0.2.1` | Operator container image |
+| `operator.image` | `tmforumodacanvas/eventmanagement-operator` | Operator container image |
+| `operator.version` | `0.3.2` | Operator image version |
 | `operator.namespace` | `canvas` | Namespace the operator itself runs in |
 | `operator.componentNamespace` | `components` | Namespace of ODA Components whose notifications this operator watches |
 | `kafka.bootstrapServers` | `oda-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092` | Kafka bootstrap servers |
 | `kafka.allowTopicDelete` | `false` | Whether the operator is allowed to actually delete a Kafka topic on cleanup (policy-gated; superseded topics are otherwise retained) |
-| `adapter.image` | `lekhamaru/eventmanagement-notification-adapter:0.2.0` | Image used for per-SubscribedNotification adapter Deployments |
+| `adapter.image` | `tmforumodacanvas/eventmanagement-notification-adapter` | Image used for per-SubscribedNotification adapter Deployments |
+| `adapter.version` | `0.2.0` | Adapter image version |
 | `kopf.maxWorkers` | `20` | kopf's internal worker pool size |
 
 This chart packages the operator exactly as already deployed in production
