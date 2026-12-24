@@ -1,9 +1,9 @@
 # Default values for eventmanagement-operator.
 
 operator:
-  # Public image, built from source/eventOperator (see the chart README). Same convention as the
+  # Public image, built from source/eventOperator by .github/workflows/dockerbuild-release.yml. Same convention as the
   # upstream charts: image + version (+ optional prereleaseSuffix, which forces imagePullPolicy Always).
-  image: lekhamaru/eventmanagement-operator
+  image: tmforumodacanvas/eventmanagement-operator
   version: 0.3.2
   prereleaseSuffix:
   imagePullPolicy: IfNotPresent
@@ -54,7 +54,7 @@ adapter:
   # In "adapter" transport mode the operator deploys one small notification
   # adapter Deployment per SubscribedNotification (Kafka -> REST). The adapter
   # is a separate image, built from source/notificationAdapter.
-  image: lekhamaru/eventmanagement-notification-adapter
+  image: tmforumodacanvas/eventmanagement-notification-adapter
   version: 0.2.0
   imagePullPolicy: IfNotPresent
   entrypoint: /src/notification_adapter.py

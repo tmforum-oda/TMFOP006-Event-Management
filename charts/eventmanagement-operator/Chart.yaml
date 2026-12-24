@@ -9,7 +9,8 @@ description: >-
 type: application
 
 # Chart version -- bump this each time the chart/templates change.
-version: 1.2.0
+version: 1.2.1
+# version: 1.2.1 - images from the tmforumodacanvas Docker Hub account, built by this repository's CI.
 # version: 1.2.0 - optional per-component Strimzi KafkaUser (kafka.userManagement) so ACLs persist.
 # version: 1.1.1 - status.apiType now works with kopf Spec objects (Mapping, not dict).
 # version: 1.1.0 - public Docker Hub images (no ECR); the adapter has its own image;
